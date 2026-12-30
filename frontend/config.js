@@ -1,1 +1,1 @@
-window.API="http://localhost:8000"; // change to your Render backend URL
+window.API="https://chess-backend-pmit.onrender.com";; // change to your Render backend URL
