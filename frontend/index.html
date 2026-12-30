@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Endgame Challenge</title>
+<style>
+body{margin:0;background:#141c1a;color:#ece6d6;font:16px Georgia,serif}main{max-width:960px;margin:auto;padding:16px;display:flex;flex-wrap:wrap;gap:20px}
+h1{width:100%;margin:0}#board{display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw,560px);aspect-ratio:1;touch-action:none;border:6px solid #5a4632}
+.sq{display:flex;align-items:center;justify-content:center;font-size:min(9vw,52px);cursor:pointer;user-select:none;min-width:0;min-height:0;overflow:hidden}
+.l{background:#d9c9a3}.d{background:#6f8a6a}.w{color:#fff;text-shadow:0 0 3px #000,0 0 2px #000}.b{color:#111}
+.last{box-shadow:inset 0 0 0 4px #d8a520}.sel{background:#e8d45a}.can{box-shadow:inset 0 0 0 5px #2b6cb0}.hint{box-shadow:inset 0 0 0 6px #c0392b}.chk{background:#d9534f}
+#side{flex:1;min-width:260px}button,input,select{font:inherit;padding:8px 12px;margin:3px;border-radius:4px}table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #345;padding:4px}
+</style><main><h1>Endgame Challenge</h1><div id="board" hidden></div><div id="side"></div></main>
+<script src="config.js"></script><script>
+const $=i=>document.getElementById(i),G={p:"♟",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"};
+let uid=localStorage.uid,g,sel,hint,busy,tip="";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+async function api(p,body,post){const r=await fetch(API+"/api/"+p,body||post?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}:{});const d=await r.json();if(!r.ok){alert(d.detail?.[0]?.msg||d.detail);throw d}return d}
+function reg(){$("board").hidden=true;$("side").innerHTML=`<p>Enter your details to begin.</p><input id=nm placeholder="Full name"><input id=ag type=number placeholder="Age"><button onclick="join()">Start playing</button>`}
+async function join(){uid=(await api("register",{name:$("nm").value,age:+$("ag").value})).id;localStorage.uid=uid;home()}
+async function home(){g=null;$("board").hidden=true;const d=await api("dashboard/"+uid).catch(()=>null);if(!d)return reg();
+const done=d.games.filter(x=>x.result),n=r=>done.filter(x=>x.result==r).length,sc=done.map(x=>x.score),won=new Set(done.filter(x=>x.result=="win").map(x=>x.level));
+$("side").innerHTML=`<h2>${esc(d.user.name)}, ${d.user.age}</h2>${won.has(5)?"<h2>🏆 All five levels mastered</h2>":""}<p>Current level ${d.unlocked}. Completed ${won.size}/5.<br>Games ${done.length}: ${n("win")} won, ${n("loss")} lost, ${n("draw")} drawn.<br>Average ${sc.length?Math.round(sc.reduce((a,b)=>a+b)/sc.length):0}, best ${Math.max(0,...sc)}.</p>
+<progress value=${won.size} max=5></progress><p>Play as <select id=col><option>white<option>black<option value=random>random</select></p>
+${Object.entries(d.levels).map(([l,t])=>`<button ${l>d.unlocked?"disabled":""} onclick="play(${l})">Level ${l}: ${t}</button>`).join("")}
+<h3>Recent games</h3><table>${d.games.slice(0,8).map(x=>`<tr onclick="open_('${x.id}')"><td>Level ${x.level}<td>${x.colour}<td>${x.result||"resume"}<td>${x.score??""}`).join("")}</table>`}
+async function play(l){let c=$("col")?.value||g.colour;if(c=="random")c=Math.random()<.5?"white":"black";set(await api("games",{user_id:uid,level:+l,colour:c}))}
+async function open_(id){set(await api("games/"+id))}
+function set(x){g=x;sel=hint=null;tip="";draw();panel()}
+function draw(){const bd=$("board");bd.hidden=false;bd.innerHTML="";const rows=g.fen.split(" ")[0].split("/").map(r=>r.replace(/\d/g,n=>".".repeat(n)));
+const last=g.moves.at(-1)?.uci||"",flip=g.colour=="black",turn=g.fen.split(" ")[1];
+for(let i=0;i<64;i++){const j=flip?63-i:i,r=j>>3,f=j%8,s="abcdefgh"[f]+(8-r),p=rows[r][f],c=p==p.toUpperCase()?"w":"b",e=document.createElement("div");
+e.className=`sq ${(r+f)%2?"d":"l"}`;e.dataset.s=s;if(p!="."){e.textContent=G[p.toLowerCase()]+"\uFE0E";e.classList.add(c);if(g.check&&p.toLowerCase()=="k"&&c==turn)e.classList.add("chk")}
+if(last.includes(s))e.classList.add("last");if(s==sel)e.classList.add("sel");if(sel&&g.legal.some(m=>m.startsWith(sel+s)))e.classList.add("can");if(hint&&hint.includes(s))e.classList.add("hint");bd.append(e)}}
+async function tryMove(to){const m=g.legal.filter(x=>x.startsWith(sel+to));if(!m.length||busy)return false;
+let u=m[0];if(m.length>1){const p=prompt("Promote to q, r, b or n","q");u=sel+to+("qrbn".includes(p)&&p?p:"q")}
+busy=true;try{set(await api(`games/${g.id}/move`,{uci:u}))}finally{busy=false}return true}
+$("board").onpointerdown=async e=>{const s=e.target.dataset.s;if(!s||await tryMove(s))return;sel=g.legal.some(m=>m.startsWith(s))?s:null;draw()};
+document.onpointerup=e=>{const s=document.elementFromPoint(e.clientX,e.clientY)?.dataset.s;if(g&&sel&&s&&s!=sel)tryMove(s)};
+async function getHint(){const h=await api(`games/${g.id}/hint`,null,true);hint=[h.uci.slice(0,2),h.uci.slice(2,4)];tip=h.text;draw();panel()}
+async function resign(){if(confirm("Resign this game?"))set(await api(`games/${g.id}/resign`,null,true))}
+function panel(){const mine=g.moves.filter(m=>m.label),n=l=>mine.filter(m=>m.label==l).length,end=g.result,worst=[...mine].sort((a,b)=>b.loss-a.loss)[0],top=[...mine].sort((a,b)=>a.loss-b.loss)[0];
+const secs=Math.floor((g.ended||Date.now()/1000)-g.started);
+$("side").innerHTML=`<h2>Level ${g.level}, ${g.colour}</h2><p>${end?{win:"🏆 You won",loss:"You lost",draw:"Draw: win to advance"}[end]:(g.check?"Check! ":"")+"Your turn"}. <span id=clock>${secs}</span>s</p>
+${end?`<p>${esc(g.user.name)}, ${g.user.age}. Score ${g.score}/100. Moves ${mine.length}.<br>Good ${n("good")}, inaccurate ${n("inaccurate")}, mistakes ${n("mistake")}, blunders ${n("blunder")}.<br>Best move: ${top?.san||"none"}. Most critical: ${worst?.loss>=100?worst.san:"none"}.</p>`:`<button onclick="getHint()">Hint</button><button onclick="resign()">Resign</button>`}
+<button onclick="play(${g.level})">Restart</button>${end=="win"&&g.level<5?`<button onclick="play(${g.level+1})">Next level</button>`:""}<button onclick="home()">Dashboard</button><p>${tip}</p>
+<table>${g.moves.map(m=>`<tr><td>${m.san}<td>${m.label?`${m.text} (eval ${m.eval}, best ${m.best})`:"Stockfish reply"}`).reverse().join("")}</table>`}
+setInterval(()=>{if(g&&!g.result&&$("clock"))$("clock").textContent=Math.floor(Date.now()/1000-g.started)},1000);
+uid?home():reg();
+</script>
